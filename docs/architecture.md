@@ -69,6 +69,34 @@ The session behavior analysis pipeline processes raw session data through four l
 │   ├── Local trace buffer (always available, no network required)   │
 │   └── Best-effort LangSmith emission (failure is silently swallowed)│
 └─────────────────────────────────────────────────────────────────────┘
+
+          ↕  runs offline against reference + production windows
+┌─────────────────────────────────────────────────────────────────────┐
+│                     Drift Detection Layer                           │
+│                                                                     │
+│   DriftDetector                                                     │
+│   ├── fit(reference_sessions)   → store baseline feature matrix    │
+│   ├── compare(current_sessions) → KS test per feature              │
+│   ├── fit_compare()             → convenience one-shot method      │
+│   └── DriftReport                                                  │
+│       ├── FeatureDriftResult[]  → ks_statistic, p_value, drifted  │
+│       ├── drift_score           → fraction of features drifted     │
+│       └── dataset_drifted       → True if score > drift_threshold  │
+└─────────────────────────────────────────────────────────────────────┘
+
+          ↕  runs against model predictions + group attribute
+┌─────────────────────────────────────────────────────────────────────┐
+│                     Bias Detection Layer                            │
+│                                                                     │
+│   BiasDetector                                                      │
+│   ├── evaluate(sessions, predictions, [ground_truth_labels])       │
+│   ├── evaluate_multiple(..., attributes=[...])  → batch eval       │
+│   └── BiasReport                                                   │
+│       ├── GroupMetrics[]  → flag_rate, FPR, FNR per group value    │
+│       ├── disparate_impact_ratio  → min_rate / max_rate            │
+│       ├── flag_rate_parity_gap    → max_rate - min_rate            │
+│       └── biased  → True if disparate_impact_ratio < 0.8           │
+└─────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Component details
@@ -116,6 +144,37 @@ The session behavior analysis pipeline processes raw session data through four l
 ### Observability Layer
 
 **`PipelineTracer`** uses a decorator pattern (`@tracer.trace(name, metadata)`) consistent with LangChain's `@traceable`. Every traced call records operation name, input argument counts, output type, error type and message on failure, and wall-clock duration. LangSmith emission is gated on `LANGSMITH_API_KEY` being set, and any emission failure is swallowed — observability must never block the pipeline.
+
+### Drift Detection Layer
+
+**`DriftDetector`** monitors whether the statistical properties of production session data have shifted relative to the baseline on which the anomaly model was trained. It uses the **Kolmogorov-Smirnov two-sample test** per feature — a nonparametric test that is sensitive to shifts in mean, variance, and distribution shape without assuming normality.
+
+Workflow:
+1. `fit(reference_sessions)` — extract the 10-feature matrix from training/baseline sessions and store it.
+2. `compare(current_sessions)` — extract the same features from production sessions, run a KS test for each feature, and return a `DriftReport`.
+
+If more than `drift_threshold` (default 30%) of features drift, `dataset_drifted = True` — a signal that model retraining is recommended.
+
+**`DriftReport`** exposes:
+- Per-feature results: KS statistic (0–1), p-value, drifted flag, reference/current mean and std
+- `drift_score`: fraction of features with p < 0.05
+- `mean_shift` property on each result: `|current_mean − reference_mean|`
+
+### Bias Detection Layer
+
+**`BiasDetector`** measures whether the anomaly detection model flags different user groups at disproportionate rates. This addresses a common ML fairness failure mode: the model learns artifacts in training data that cause it to over-flag one role (e.g., `read_only`) relative to another (`admin`), independent of actual behavioral differences.
+
+Two evaluation modes:
+
+**Unlabeled** — requires only model predictions and session group attributes:
+- Flag rate per group (fraction of sessions flagged as anomalous)
+- Disparate impact ratio: `min(flag_rate) / max(flag_rate)` — below **0.8** (the four-fifths rule) signals bias
+
+**Labeled** — additionally requires ground truth labels (`"normal"` / `"anomalous"`):
+- False positive rate per group: how often normal sessions are incorrectly flagged
+- False negative rate per group: how often anomalous sessions are missed
+
+`evaluate_multiple()` runs evaluation across several group attributes (e.g., `role`, `department`) in a single call.
 
 ## Data model
 

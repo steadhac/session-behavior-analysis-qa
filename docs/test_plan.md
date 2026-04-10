@@ -1,7 +1,7 @@
 # Test Plan — Session Behavior Analysis QA Framework
 
-**Version:** 1.0  
-**System under test:** Session Anomaly Detection Pipeline  
+**Version:** 1.1  
+**System under test:** Session Anomaly Detection Pipeline + Drift & Bias Detection  
 **Test framework:** pytest 8.3.4, Python 3.11
 
 ---
@@ -13,6 +13,8 @@
 3. Confirm that LLM integration points (the summarizer callable) are testable in isolation using mocks, and that their output can be validated structurally.
 4. Ensure that observability (LangSmith tracing) never blocks pipeline execution, even when the telemetry backend is unavailable.
 5. Demonstrate end-to-end data fidelity: session IDs, labels, and feature values are preserved consistently through ingestion → detection → vector indexing.
+6. Validate drift detection: confirm that KS-test-based monitoring reliably surfaces distribution shifts in production session features while suppressing false alarms on stable data.
+7. Validate bias detection: confirm that disparate impact analysis correctly identifies when the model flags user groups at disproportionate rates, and that labeled evaluation (FPR/FNR) produces numerically correct per-group metrics.
 
 ---
 
@@ -30,6 +32,8 @@
 | Embedder | Text conversion correctness, handling of empty/null fields |
 | Observability tracer | Decorator behavior, duration measurement, error capture, LangSmith gating |
 | Integration | Full pipeline flow from S3 → parse → detect → index; partial-failure handling; mock LLM validation |
+| Drift detection | Lifecycle (fit/compare/fit_compare), report schema, KS statistical behavior, threshold sensitivity |
+| Bias detection | Lifecycle, disparate impact formula, labeled FPR/FNR, threshold comparison, edge cases |
 
 ### Out of scope
 
@@ -90,7 +94,29 @@ The summarizer is an injectable callable, making it fully mockable in tests. Tes
 - **Enum validation**: `risk_level` is in `{"HIGH", "MEDIUM", "LOW"}`
 - **Non-empty content**: `indicators` list is present and non-empty
 
-### 3.4 External service mocking
+### 3.5 Drift detection testing strategy
+
+Drift detection uses a statistical test (KS), so tests must verify *statistical behavior* rather than exact numeric outputs. The approach:
+
+**Known-shift injection** — synthetic sessions are generated with numpy `RandomState` seeds. Normal sessions have `duration_seconds` 60–600s and `bytes_transferred` 1K–20K. Drifted sessions have 10x higher bytes and 5x longer duration. With 50+ samples per group, these shifts produce reliable KS detections without flakiness.
+
+**False-alarm suppression** — two draws from the same distribution (same generator, different seeds) should not be flagged at `drift_threshold=0.3`. This is verified with 50 samples per side.
+
+**Threshold sensitivity** — a stricter `drift_threshold` (e.g., 0.1) should flag the dataset drifted sooner than a lenient one (0.9) on the same mild-variation data.
+
+**Schema invariants** — regardless of whether drift is detected, the report structure (all keys, all types, value ranges) must be valid.
+
+### 3.6 Bias detection testing strategy
+
+Bias detection is deterministic given hand-crafted predictions, so tests can assert exact computed values.
+
+**Hand-crafted group compositions** — sessions and predictions are constructed inline with known flag counts (e.g., 1/10 flagged for admin, 9/10 for read_only). The expected disparate impact ratio is computed by inspection and asserted with `pytest.approx`.
+
+**Labeled FPR/FNR** — ground truth labels are assigned such that FPR for each group can be verified arithmetically (e.g., 2 of 5 normals flagged → FPR = 0.4).
+
+**Edge cases** — all flagged (ratio = 1.0, no bias), none flagged (max_rate = 0, defaults to 1.0), three groups (global min/max across all groups).
+
+### 3.7 External service mocking
 
 | Service | Mock strategy |
 |---|---|
@@ -128,12 +154,17 @@ The core principle is **mock at the boundary, test the logic**. Every mock sits 
 | `vector` | `test_vector_store.py` | 13 | ChromaDB operations |
 | `observability` | `test_observability.py` | 12 | PipelineTracer |
 | `integration` | `test_integration.py` | 17 | Full end-to-end flow |
+| `drift` | `test_drift.py` | 17 | Statistical drift detection (KS test) |
+| `bias` | `test_bias.py` | 12 | Fairness / disparate impact analysis |
+
+**Total: 106 tests · 95% coverage**
 
 Run subsets:
 ```bash
-pytest -m ingestion          # fast, no ML involved
-pytest -m "not integration"  # skip slower end-to-end tests
-pytest -m integration        # only integration tests
+pytest -m ingestion            # fast, no ML involved
+pytest -m "drift or bias"      # ML quality / fairness checks only
+pytest -m "not integration"    # skip slower end-to-end tests
+pytest -m integration          # only integration tests
 ```
 
 ---
@@ -199,7 +230,7 @@ Five sessions representing attacker TTPs:
 - Python 3.11+ available
 
 ### Exit criteria
-- All 77 tests pass
+- All 106 tests pass
 - Coverage ≥ 90% across `src/`
 - No test depends on external network, credentials, or local file state outside the repo
 

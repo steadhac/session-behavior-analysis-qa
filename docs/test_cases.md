@@ -1,6 +1,6 @@
 # Test Cases Reference
 
-**Total: 77 tests · 96% coverage**
+**Total: 106 tests · 95% coverage**
 
 ---
 
@@ -193,3 +193,70 @@
 |---|---|---|---|
 | INT-007 | `test_mock_summarizer_called_only_for_flagged_sessions` | Mock LLM tracking | Called IDs == flagged session IDs exactly |
 | INT-008 | `test_structured_summarizer_output_validation` | JSON mock output validation | `session_id` matches; `risk_level` in enum; `indicators` non-empty list |
+
+---
+
+## TC-DRF — Drift Detection Layer (`test_drift.py`, 17 tests)
+
+### Detector Lifecycle
+
+| ID | Test | Description | Expected |
+|---|---|---|---|
+| DRF-001 | `test_compare_before_fit_raises` | `compare()` before `fit()` | Raises `RuntimeError` matching "fit" |
+| DRF-002 | `test_fit_with_too_few_sessions_raises` | `fit()` with 3 sessions | Raises `ValueError` |
+| DRF-003 | `test_compare_with_too_few_sessions_raises` | `compare()` with 1 session | Raises `ValueError` |
+| DRF-004 | `test_invalid_drift_threshold_raises` | `drift_threshold=0.0` | Raises `ValueError` matching "drift_threshold" |
+| DRF-005 | `test_is_fitted_state` | Before and after `fit()` | `is_fitted` is `False` then `True` |
+| DRF-006 | `test_fit_compare_convenience` | `fit_compare(ref, cur)` | Returns `DriftReport` |
+
+### Report Schema
+
+| ID | Test | Description | Expected |
+|---|---|---|---|
+| DRF-007 | `test_report_has_one_result_per_feature` | Compare 30 vs 30 sessions | `len(feature_results) == len(SessionFeatures.feature_names())` |
+| DRF-008 | `test_each_result_has_correct_types` | All results | `feature_name: str`, `ks_statistic: float` in [0,1], `p_value: float` in [0,1], `drifted: bool` |
+| DRF-009 | `test_drift_score_is_fraction` | Compare 30 vs 30 sessions | `0.0 ≤ drift_score ≤ 1.0` |
+| DRF-010 | `test_to_dict_has_required_keys` | `report.to_dict()` | All of: `dataset_drifted`, `drift_score`, `drifted_feature_count`, `total_feature_count`, `drifted_features`, `feature_results` |
+| DRF-011 | `test_feature_result_mean_shift_is_non_negative` | Drifted sessions | `r.mean_shift ≥ 0.0` for every feature result |
+
+### Behavioral Correctness
+
+| ID | Test | Description | Expected |
+|---|---|---|---|
+| DRF-012 | `test_identical_distribution_does_not_drift` | Same distribution, different seed | `dataset_drifted == False` at threshold=0.3 |
+| DRF-013 | `test_heavily_shifted_distribution_is_detected` | 10x bytes, 5x duration shift | `dataset_drifted == True` at threshold=0.3 |
+| DRF-014 | `test_drifted_features_list_matches_per_feature_flags` | Drifted vs normal | `set(report.drifted_features) == {r.feature_name for r in results if r.drifted}` |
+| DRF-015 | `test_high_shift_features_have_higher_ks_statistic` | bytes_transferred vs command_count | High-shift features have larger KS statistic |
+| DRF-016 | `test_strict_threshold_flags_more_drift` | Threshold 0.1 vs 0.9, mild variation | Strict threshold produces drift_score ≥ lenient |
+| DRF-017 | `test_drift_score_consistent_with_drifted_features` | Drifted sessions | `drift_score == len(drifted_features) / total_features` |
+
+---
+
+## TC-BIA — Bias Detection Layer (`test_bias.py`, 12 tests)
+
+### Detector Lifecycle
+
+| ID | Test | Description | Expected |
+|---|---|---|---|
+| BIA-001 | `test_invalid_threshold_raises` | `disparate_impact_threshold=0.0` | Raises `ValueError` |
+| BIA-002 | `test_mismatched_lengths_raises` | 5 sessions, 3 predictions | Raises `ValueError` matching "same length" |
+| BIA-003 | `test_single_group_raises` | All sessions same role | Raises `ValueError` matching "at least 2 distinct" |
+| BIA-004 | `test_custom_group_attribute` | `group_attribute="department"` | `report.group_attribute == "department"`, 2 groups |
+
+### Behavioral Correctness
+
+| ID | Test | Description | Expected |
+|---|---|---|---|
+| BIA-005 | `test_equal_flag_rates_not_biased` | 50% flag rate for both groups | `biased == False`, `disparate_impact_ratio ≈ 1.0`, `parity_gap ≈ 0.0` |
+| BIA-006 | `test_extreme_disparity_flagged_as_biased` | admin=10%, read_only=90% flag rate | `biased == True`, `ratio ≈ 1/9 ≈ 0.111` |
+| BIA-007 | `test_zero_flagged_no_bias` | All predictions False | Max rate = 0 → `disparate_impact_ratio` defaults to 1.0, `biased == False` |
+| BIA-008 | `test_strict_threshold_flags_mild_disparity` | admin=40%, engineer=60% | Biased at threshold=0.8; not biased at threshold=0.5 |
+
+### Labeled Evaluation (FPR / FNR)
+
+| ID | Test | Description | Expected |
+|---|---|---|---|
+| BIA-009 | `test_fpr_computed_when_labels_provided` | Labels passed to `evaluate()` | `false_positive_rate is not None` for every group |
+| BIA-010 | `test_fpr_absent_without_labels` | No labels | `false_positive_rate is None` for every group |
+| BIA-011 | `test_admin_fpr_value` | admin: 2 of 5 normals flagged | `admin.false_positive_rate ≈ 0.4` |
+| BIA-012 | `test_read_only_fpr_value` | read_only: 4 of 5 normals flagged | `read_only.false_positive_rate ≈ 0.8` |
