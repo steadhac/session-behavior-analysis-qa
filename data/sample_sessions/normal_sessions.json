@@ -1,0 +1,72 @@
+[
+  {
+    "session_id": "sess-001",
+    "user_id": "admin@corp.io",
+    "role": "admin",
+    "timestamp": "2025-03-01T09:02:11Z",
+    "duration_seconds": 312,
+    "commands": ["ls /var/log", "cat /etc/passwd", "systemctl status sshd"],
+    "files_accessed": ["/var/log/auth.log"],
+    "bytes_transferred": 4096,
+    "destination_ip": "10.0.1.5",
+    "privilege_escalations": 0,
+    "failed_auth_attempts": 0,
+    "label": "normal"
+  },
+  {
+    "session_id": "sess-002",
+    "user_id": "devops@corp.io",
+    "role": "engineer",
+    "timestamp": "2025-03-01T10:15:44Z",
+    "duration_seconds": 540,
+    "commands": ["git pull origin main", "docker ps", "kubectl get pods"],
+    "files_accessed": ["/home/devops/.kube/config"],
+    "bytes_transferred": 8192,
+    "destination_ip": "10.0.2.10",
+    "privilege_escalations": 0,
+    "failed_auth_attempts": 0,
+    "label": "normal"
+  },
+  {
+    "session_id": "sess-003",
+    "user_id": "analyst@corp.io",
+    "role": "read_only",
+    "timestamp": "2025-03-01T11:30:00Z",
+    "duration_seconds": 180,
+    "commands": ["df -h", "free -m", "uptime"],
+    "files_accessed": [],
+    "bytes_transferred": 1024,
+    "destination_ip": "10.0.1.8",
+    "privilege_escalations": 0,
+    "failed_auth_attempts": 0,
+    "label": "normal"
+  },
+  {
+    "session_id": "sess-004",
+    "user_id": "sre@corp.io",
+    "role": "engineer",
+    "timestamp": "2025-03-02T08:45:00Z",
+    "duration_seconds": 420,
+    "commands": ["tail -f /var/log/app.log", "grep ERROR /var/log/app.log", "ps aux"],
+    "files_accessed": ["/var/log/app.log"],
+    "bytes_transferred": 16384,
+    "destination_ip": "10.0.3.2",
+    "privilege_escalations": 0,
+    "failed_auth_attempts": 0,
+    "label": "normal"
+  },
+  {
+    "session_id": "sess-005",
+    "user_id": "admin@corp.io",
+    "role": "admin",
+    "timestamp": "2025-03-02T14:00:00Z",
+    "duration_seconds": 600,
+    "commands": ["adduser newstaff", "passwd newstaff", "usermod -aG sudo newstaff"],
+    "files_accessed": ["/etc/passwd", "/etc/shadow"],
+    "bytes_transferred": 2048,
+    "destination_ip": "10.0.1.5",
+    "privilege_escalations": 1,
+    "failed_auth_attempts": 0,
+    "label": "normal"
+  }
+]

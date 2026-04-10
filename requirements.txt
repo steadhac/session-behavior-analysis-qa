@@ -1,0 +1,32 @@
+# Core AI/ML pipeline
+langchain==0.3.14
+langchain-community==0.3.14
+langchain-openai==0.2.14
+langsmith==0.2.11
+
+# Vector store
+chromadb==0.6.3
+
+# AWS
+boto3==1.35.91
+moto[s3]==5.0.28
+
+# ML / data
+scikit-learn==1.6.1
+numpy>=1.22.4,<2     # langchain 0.3.x requires numpy<2
+pandas==2.2.3
+
+# Testing
+pytest==8.3.4
+pytest-html==4.1.1
+pytest-cov==6.0.0
+
+# Jupyter
+jupyter==1.1.1
+ipykernel==6.29.5
+matplotlib==3.10.0
+seaborn==0.13.2
+
+# Utilities
+python-dotenv==1.0.1
+pyyaml==6.0.2
